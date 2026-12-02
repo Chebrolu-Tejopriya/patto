@@ -30,8 +30,6 @@ const S = {
   scroll: (label = 'Scroll'): SliderDef => ({ key: 'scroll', label, min: 0, max: 16, step: 1, fmt: (v) => (v ? cells(v) : 'still') }),
 };
 
-const TECH_ORDER: PatternType[] = ['none', 'tiles', 'cells', 'stitch', 'matty', 'pixelart', 'garden', 'hatch', 'voxel', 'split', 'blocks', 'glyph', 'soft', 'riso', 'papercut', 'print', 'halftone', 'bitmap', 'ascii', 'mosaic', 'glitch'];
-
 // per-technique mode switch, stored in `shape`
 const TECH_MODES: Partial<Record<PatternType, [Shape, string][]>> = {
   pixelart: [['dot', 'flat'], ['square', 'outlined']],
@@ -41,12 +39,6 @@ const TECH_MODES: Partial<Record<PatternType, [Shape, string][]>> = {
   ascii: [['dot', 'glyphs'], ['square', 'words'], ['diamond', 'coloured']],
   voxel: [['dot', 'height'], ['square', 'slab']],
   split: [['dot', 'half pixel'], ['square', 'cut-out']],
-};
-const TECH_LABEL: Record<PatternType, string> = {
-  garden: 'Pixel garden',
-  pixelart: 'Pixel art',
-  matty: 'Matty work',
-  none: 'None', tiles: 'Mosaic', cells: 'Cells', split: 'Split', blocks: 'Blocks', glyph: 'Glyphs', bitmap: 'Bitmap', halftone: 'Halftone', print: 'Print', ascii: 'ASCII', stitch: 'Stitch', hatch: 'Engrave', riso: 'Riso', papercut: 'Paper cut', voxel: 'Voxel', mosaic: 'Shards', glitch: 'Glitch', soft: 'Airbrush',
 };
 const TECH_HINT: Record<PatternType, string> = {
   garden: 'Upload any image to apply detailed pixel art, or choose the portfolio trees. Image highlights can shimmer; branch dragging and falling leaves belong to the tree artwork.',
@@ -160,7 +152,6 @@ export function Inspector() {
 
   const patternSection = (
       <Section title="Pattern" help={TECH_HINT[pt.type] || undefined}>
-        <label className="techniquePicker" title={TECH_HINT[pt.type] || undefined}><span>Technique</span><select aria-label="Pattern technique" aria-description={TECH_HINT[pt.type] || undefined} value={pt.type} onChange={e => update(l => {l.pattern.type = e.target.value as PatternType;})}>{TECH_ORDER.map(t => <option key={t} value={t}>{TECH_LABEL[t]}</option>)}</select></label>
         {pt.type !== 'none' && (
           <>
             {pt.type === 'garden' && <label className="techniquePicker"><span>Source</span><select aria-label="Pixel garden source" value={pt.gardenSource ?? 'auto'} onChange={e => update(l => {
