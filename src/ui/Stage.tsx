@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { isAnimated, qualityScale } from '../engine/motion';
 import { Renderer, type Pointer } from '../engine/renderer';
 import { useStore } from '../store';
+import { usesGardenScene } from '../model/look';
 
 /** Live preview. Fits the look's aspect ratio inside the available area and
  * renders at device resolution, capped for performance. */
@@ -159,7 +160,7 @@ export function Stage() {
       if (!visible) return;
       if (!(animated || settling || dirty.current)) return;
       dirty.current = false;
-      r.render(l, phase, frame, ptr);
+      r.render(l, phase, frame, ptr, t, playingRef.current && l.interact.on);
       if (import.meta.env.DEV) (window as unknown as { __frames: number }).__frames = ((window as unknown as { __frames?: number }).__frames ?? 0) + 1;
     };
     raf = requestAnimationFrame(tick);
@@ -210,7 +211,7 @@ export function Stage() {
         if (f) setPhotoFile(f).catch((err) => alert(err.message));
       }}
     >
-      <canvas ref={canvasRef} />
+      <canvas ref={canvasRef} style={{ imageRendering: look.pattern.type === 'garden' ? 'pixelated' : undefined }} tabIndex={usesGardenScene(look, !!photo) ? 0 : undefined} aria-label={usesGardenScene(look, !!photo) ? 'Pixel garden. Click or press Enter to shake leaves, or drag a branch.' : look.pattern.type === 'garden' ? 'Pixel art of your uploaded image' : undefined} />
       <div className="zoomBar">
         <button className={zoom === 'fit' ? 'on' : ''} onClick={() => setZoom('fit')} title="Whole canvas visible">Fit</button>
         <button className={zoom === 'fill' ? 'on' : ''} onClick={() => setZoom('fill')} title="Canvas covers the stage, edges cropped">Fill</button>

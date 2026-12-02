@@ -4,6 +4,7 @@ import { exportPNG } from '../export/png';
 import { exportMP4, type VideoOptions } from '../export/video';
 import { useStore } from '../store';
 import { Seg, Slider } from './controls';
+import { usesGardenScene } from '../model/look';
 
 type Format = 'PNG' | 'MP4' | 'JSON';
 type Quality = NonNullable<VideoOptions['quality']>;
@@ -14,6 +15,7 @@ export function ExportMenu() {
   const look = useStore((s) => s.look);
   const load = useStore((s) => s.load);
   const photo = useStore((s) => s.photo);
+  const gardenScene = usesGardenScene(look, !!photo);
   const update = useStore((s) => s.update);
   const [open, setOpen] = useState(false);
   const [format, setFormat] = useState<Format>('PNG');
@@ -52,13 +54,16 @@ export function ExportMenu() {
     setProgress(0);
     const ac = new AbortController();
     abortRef.current = ac;
+    let original: ImageBitmap | null = null;
     try {
-      if (format === 'PNG') await exportPNG(look, phase, scale, photo?.bitmap ?? null);
-      else if (format === 'MP4') await exportMP4(look, { scale, quality, photo: photo?.bitmap ?? null }, (d, t) => setProgress(d / t), ac.signal);
+      if (photo && format !== 'JSON') original = await createImageBitmap(photo.file);
+      if (format === 'PNG') await exportPNG(look, phase, scale, original);
+      else if (format === 'MP4') await exportMP4(look, { scale, quality, photo: original }, (d, t) => setProgress(d / t), ac.signal);
       else exportJSON(look);
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setErr((e as Error).message);
     } finally {
+      original?.close();
       setBusy(false);
       abortRef.current = null;
     }
@@ -95,7 +100,7 @@ export function ExportMenu() {
 
           {format === 'MP4' && (
             <>
-              <Slider label="Loop" value={look.motion.loopSeconds} min={1} max={20} step={0.5} fmt={(v) => v + 's'} onChange={(v) => update((l) => (l.motion.loopSeconds = v))} />
+              <Slider label={gardenScene ? 'Duration' : 'Loop'} value={look.motion.loopSeconds} min={1} max={20} step={0.5} fmt={(v) => v + 's'} onChange={(v) => update((l) => (l.motion.loopSeconds = v))} />
               <Slider label="FPS" value={look.motion.fps} min={12} max={60} step={1} onChange={(v) => update((l) => (l.motion.fps = v))} />
               <div className="row">
                 <span>Quality</span>
@@ -108,7 +113,7 @@ export function ExportMenu() {
                 </div>
                 <code>{frames}f</code>
               </div>
-              <p className="hint">H.264, seamless loop. Needs Chrome or Edge.</p>
+              <p className="hint">{gardenScene ? 'H.264 breeze animation; mouse gestures are not recorded. Needs Chrome or Edge.' : 'H.264, seamless loop. Needs Chrome or Edge.'}</p>
             </>
           )}
 

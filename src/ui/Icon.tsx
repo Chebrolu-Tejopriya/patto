@@ -6,6 +6,11 @@ import ArtboardIcon from '@hugeicons/core-free-icons/ArtboardIcon';
 import BlendIcon from '@hugeicons/core-free-icons/BlendIcon';
 import Bookmark02Icon from '@hugeicons/core-free-icons/Bookmark02Icon';
 import Cancel01Icon from '@hugeicons/core-free-icons/Cancel01Icon';
+import Comment01Icon from '@hugeicons/core-free-icons/Comment01Icon';
+import FavouriteIcon from '@hugeicons/core-free-icons/FavouriteIcon';
+import ShoppingBag01Icon from '@hugeicons/core-free-icons/ShoppingBag01Icon';
+import PanelLeftCloseIcon from '@hugeicons/core-free-icons/PanelLeftCloseIcon';
+import PanelLeftOpenIcon from '@hugeicons/core-free-icons/PanelLeftOpenIcon';
 import Copy01Icon from '@hugeicons/core-free-icons/Copy01Icon';
 import FloppyDiskIcon from '@hugeicons/core-free-icons/FloppyDiskIcon';
 import GridViewIcon from '@hugeicons/core-free-icons/GridViewIcon';
@@ -39,6 +44,11 @@ const icons = {
   canvas: ArtboardIcon,
   chevron: ArrowDown01Icon,
   close: Cancel01Icon,
+  comment: Comment01Icon,
+  heart: FavouriteIcon,
+  bag: ShoppingBag01Icon,
+  panelClose: PanelLeftCloseIcon,
+  panelOpen: PanelLeftOpenIcon,
 } as const;
 
 export function Icon({ name }: { name: keyof typeof icons }) {

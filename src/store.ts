@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import type { Quality } from './engine/motion';
-import { cloneLook, normalizeLook, uid, type Look } from './model/look';
+import { cloneLook, normalizeLook, uid, usesGardenScene, type Look } from './model/look';
 import { BUILT_IN_PRESETS } from './model/presets';
+import { prepareSource } from './engine/source';
 
 const STORAGE_KEY = 'patterns.saved.v1';
 
@@ -24,7 +25,8 @@ function persist(saved: Look[]) {
 type Patch = (l: Look) => void;
 
 /** The uploaded photo. Lives outside the Look so documents stay small and shareable. */
-export type Photo = { bitmap: ImageBitmap; name: string; key: string };
+export type Photo = { bitmap: ImageBitmap; file: File; name: string; key: string; sourceWidth: number; sourceHeight: number; illustration: boolean };
+let photoRequest = 0;
 
 export type State = {
   look: Look;
@@ -73,19 +75,24 @@ export const useStore = create<State>((set, get) => ({
 
   setPhotoFile: async (file) => {
     if (!file.type.startsWith('image/')) throw new Error('Please drop an image file.');
-    // cap the texture so huge phone photos stay fast; export quality is unaffected at these sizes
+    const request = ++photoRequest;
+    // Keep the original file for export; only the live preview is capped.
     const raw = await createImageBitmap(file);
+    const sourceWidth = raw.width, sourceHeight = raw.height;
     const max = 2048;
     const k = Math.min(1, max / Math.max(raw.width, raw.height));
     const bitmap = k < 1 ? await createImageBitmap(raw, { resizeWidth: Math.round(raw.width * k), resizeHeight: Math.round(raw.height * k), resizeQuality: 'high' }) : raw;
     if (bitmap !== raw) raw.close();
+    if (request !== photoRequest) { bitmap.close(); return; }
+    const illustration = prepareSource(bitmap).illustration;
     get().photo?.bitmap.close();
     // the canvas follows the image so nothing is cropped away
-    const size = sizeForImage(bitmap.width, bitmap.height);
-    set({ photo: { bitmap, name: file.name, key: uid() }, look: { ...get().look, size } });
+    const size = usesGardenScene(get().look, true) ? get().look.size : sizeForImage(bitmap.width, bitmap.height);
+    set({ photo: { bitmap, file, sourceWidth, sourceHeight, illustration, name: file.name, key: uid() }, look: { ...get().look, size } });
   },
 
   clearPhoto: () => {
+    photoRequest++;
     get().photo?.bitmap.close();
     set({ photo: null });
   },
@@ -102,7 +109,7 @@ export const useStore = create<State>((set, get) => ({
   load: (l) => {
     const next = cloneLook(l);
     const p = get().photo;
-    if (p) next.size = sizeForImage(p.bitmap.width, p.bitmap.height); // presets keep the image's aspect while a photo is loaded
+    if (p && !usesGardenScene(next, true)) next.size = sizeForImage(p.bitmap.width, p.bitmap.height); // image effects retain the photo's aspect
     set({ look: next });
   },
   setPlaying: (playing) => set({ playing }),

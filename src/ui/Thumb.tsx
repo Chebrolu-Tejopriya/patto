@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Renderer } from '../engine/renderer';
-import type { Look } from '../model/look';
+import { usesGardenScene, type Look } from '../model/look';
 import { sizeForImage, useStore } from '../store';
 
 // One shared offscreen renderer draws every thumbnail, then the result is
@@ -21,7 +21,7 @@ export function Thumb({ look }: { look: Look }) {
   useEffect(() => {
     const c = ref.current!;
     // thumbnails follow the loaded image's aspect, like the stage
-    const lk = photo ? { ...look, size: sizeForImage(photo.bitmap.width, photo.bitmap.height) } : look;
+    const lk = photo && !usesGardenScene(look, true) ? { ...look, size: sizeForImage(photo.bitmap.width, photo.bitmap.height) } : look;
     const aspect = lk.size.w / lk.size.h;
     const w = 240;
     const h = Math.max(40, Math.round(w / aspect));
@@ -42,5 +42,5 @@ export function Thumb({ look }: { look: Look }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
-  return <canvas ref={ref} className="thumb" />;
+  return <canvas ref={ref} className="thumb" style={{ imageRendering: look.pattern.type === 'garden' ? 'pixelated' : undefined }} />;
 }

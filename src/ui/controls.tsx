@@ -32,11 +32,13 @@ export function Slider({
   onChange: (v: number) => void;
   fmt?: (v: number) => string;
 }) {
+  const progress = { '--range-progress': `${Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100))}%` } as CSSProperties;
+  const valueText = fmt ? fmt(value) : step >= 1 ? value.toFixed(0) : value.toFixed(2);
   return (
-    <label className="row sliderRow">
+    <label className="row sliderRow" style={progress}>
       <span>{label}</span>
-      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} style={{ '--range-progress': `${Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100))}%` } as CSSProperties} onChange={(e) => onChange(+e.target.value)} />
-      <code>{fmt ? fmt(value) : step >= 1 ? value.toFixed(0) : value.toFixed(2)}</code>
+      <input type="range" aria-label={label} aria-valuetext={valueText} min={min} max={max} step={step} value={value} style={progress} onChange={(e) => onChange(+e.target.value)} />
+      <code>{valueText}</code>
     </label>
   );
 }

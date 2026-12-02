@@ -1,8 +1,10 @@
-import type { Look } from '../model/look';
+import { usesGardenScene, type Look } from '../model/look';
 
 /** True when a look changes from frame to frame on its own (without cursor input).
  * Static looks are rendered once and left alone until something changes. */
 export function isAnimated(look: Look, hasPhoto: boolean): boolean {
+  // Trees keep simulating springs and regrowth; images only animate their optional highlights.
+  if (look.pattern.type === 'garden') return usesGardenScene(look, hasPhoto) || (look.pattern.gardenShimmer ?? 0) > 0;
   // the gradient only shows when there is no photo, when haze fogs the photo, or around a contained photo
   const gradientVisible = !hasPhoto || look.photo.haze > 0 || look.photo.fit === 'contain';
   if (gradientVisible && look.gradient.flow > 0) return true;

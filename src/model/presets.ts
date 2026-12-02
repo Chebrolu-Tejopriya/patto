@@ -31,6 +31,19 @@ const PATTERN_PRESETS: Look[] = [
     l.effects.waves.on = false;
     l.effects.grain.on = false;
   }),
+  make('pixel-garden', 'Pixel Garden', (l) => {
+    l.kind = 'pattern';
+    l.size = { w: 1080, h: 1080 };
+    l.pattern = { ...l.pattern, type: 'garden', gardenSource: 'auto', gardenShimmer: 0, shape: 'dot', pixel: 12, depth: 8, threshold: 0.5, dither: 0.2, gap: 0.35, shade: 0.4, subject: false, keep: true, paper: '#f5f3eb', breathe: 0.35, angle: 0 };
+    l.gradient.stops = stops(['#243c25', 0], ['#3c572a', 0.18], ['#597835', 0.34], ['#7e9c43', 0.5], ['#a3ba58', 0.65], ['#c6d77d', 0.81], ['#e4e9ad', 1]);
+    l.gradient.flow = 0;
+    l.photo = { ...l.photo, blend: 0, posterize: 0, contrast: 1, haze: 0, vignette: 0 };
+    l.interact = { on: true, mode: 'focus', strength: 0.35, radius: 0.3, follow: 0.35, fadeIdle: true };
+    l.motion.loopSeconds = 8;
+    l.orb.on = false;
+    l.effects.waves.on = false;
+    l.effects.grain.on = false;
+  }),
   make('autumn-pixels', 'Autumn Pixels', (l) => {
     l.kind = 'pattern';
     l.interact = { on: true, mode: 'focus', strength: 0.3, radius: 0.35, follow: 0.4, fadeIdle: true };

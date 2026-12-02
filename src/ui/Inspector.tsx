@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MAX_STOPS, type BgMode, type DitherMode, type GradientType, type InteractMode, type Pattern, type PatternType, type Shape } from '../model/look';
+import { MAX_STOPS, usesGardenScene, type BgMode, type DitherMode, type GradientType, type InteractMode, type Pattern, type PatternType, type Shape } from '../model/look';
 import { sizeForImage, useStore } from '../store';
 import { Section, Seg, Slider, Toggle } from './controls';
 import { COLOR_PALETTES, gradientPreview } from '../model/palettes';
@@ -7,7 +7,7 @@ import { Icon } from './Icon';
 
 
 // ---- Pattern technique control tables -------------------------------------
-type NumKey = { [K in keyof Pattern]: Pattern[K] extends number ? K : never }[keyof Pattern];
+type NumKey = { [K in keyof Pattern]-?: Pattern[K] extends number ? K : never }[keyof Pattern];
 type ColorKey = 'ink' | 'paper' | 'mid';
 type SliderDef = { key: NumKey; label: string; min: number; max: number; step?: number; fmt?: (v: number) => string };
 
@@ -30,7 +30,7 @@ const S = {
   scroll: (label = 'Scroll'): SliderDef => ({ key: 'scroll', label, min: 0, max: 16, step: 1, fmt: (v) => (v ? cells(v) : 'still') }),
 };
 
-const TECH_ORDER: PatternType[] = ['none', 'tiles', 'cells', 'stitch', 'matty', 'pixelart', 'hatch', 'voxel', 'split', 'blocks', 'glyph', 'soft', 'riso', 'papercut', 'print', 'halftone', 'bitmap', 'ascii', 'mosaic', 'glitch'];
+const TECH_ORDER: PatternType[] = ['none', 'tiles', 'cells', 'stitch', 'matty', 'pixelart', 'garden', 'hatch', 'voxel', 'split', 'blocks', 'glyph', 'soft', 'riso', 'papercut', 'print', 'halftone', 'bitmap', 'ascii', 'mosaic', 'glitch'];
 
 // per-technique mode switch, stored in `shape`
 const TECH_MODES: Partial<Record<PatternType, [Shape, string][]>> = {
@@ -43,11 +43,13 @@ const TECH_MODES: Partial<Record<PatternType, [Shape, string][]>> = {
   split: [['dot', 'half pixel'], ['square', 'cut-out']],
 };
 const TECH_LABEL: Record<PatternType, string> = {
+  garden: 'Pixel garden',
   pixelart: 'Pixel art',
   matty: 'Matty work',
   none: 'None', tiles: 'Mosaic', cells: 'Cells', split: 'Split', blocks: 'Blocks', glyph: 'Glyphs', bitmap: 'Bitmap', halftone: 'Halftone', print: 'Print', ascii: 'ASCII', stitch: 'Stitch', hatch: 'Engrave', riso: 'Riso', papercut: 'Paper cut', voxel: 'Voxel', mosaic: 'Shards', glitch: 'Glitch', soft: 'Airbrush',
 };
 const TECH_HINT: Record<PatternType, string> = {
+  garden: 'Upload any image to apply detailed pixel art, or choose the portfolio trees. Image highlights can shimmer; branch dragging and falling leaves belong to the tree artwork.',
   pixelart: 'Solid pixels with an optional stepped outline. Keep image colours, or use the gradient stops as your palette.',
   matty: 'Dense, raised yarn stitches inspired by matty-work embroidery. Stitch the whole image with a thread palette or keep its original colours.',
   none: '',
@@ -76,10 +78,11 @@ const CURSOR_HINT: Record<InteractMode, string> = {
   focus: 'Pattern detail responds to the pointer.',
 };
 const PALETTE_HINT = 'Choose a palette, then fine-tune its colours below.';
-const SUBJECT_HINT = 'With a flat background, the pattern is applied to the subject only.';
+const SUBJECT_HINT = 'Separates background connected to the image border. Pale enclosed areas stay part of the subject. Complex photos may need a transparent source.';
 const MARKS_HINT = 'none, dot, plus, ring, disc, square, xsquare, half, fill, dotscreen, screen, x, grid, stipple';
 const GROUND_HINT = 'One mark tiled over the background, or none.';
 const TECH_SWATCHES: Record<PatternType, [ColorKey, string][]> = {
+  garden: [['paper', 'Background']],
   pixelart: [['paper', 'Background']],
   matty: [['ink', 'Dark thread'], ['mid', 'Mid thread'], ['paper', 'Light thread']],
   none: [],
@@ -101,8 +104,9 @@ const TECH_SWATCHES: Record<PatternType, [ColorKey, string][]> = {
   glitch: [['mid', 'Accent']],
   soft: [['paper', 'Wash']],
 };
-const TECH_KEEP = new Set<PatternType>(['halftone', 'print', 'ascii', 'stitch', 'matty', 'pixelart', 'hatch', 'riso', 'papercut', 'mosaic', 'cells', 'glyph', 'voxel']);
+const TECH_KEEP = new Set<PatternType>(['halftone', 'print', 'ascii', 'stitch', 'matty', 'pixelart', 'garden', 'hatch', 'riso', 'papercut', 'mosaic', 'cells', 'glyph', 'voxel']);
 const TECH_SLIDERS: Record<PatternType, SliderDef[]> = {
+  garden: [],
   pixelart: [S.pixel('Pixel size', 4, 64), S.threshold('Tone'), S.dither('Simplify', 1)],
   matty: [S.pixel('Stitch', 6, 48), S.threshold('Tone'), S.dither('Palette', 1), S.gap('Thread fullness'), S.shade('Relief'), S.breathe('Shimmer')],
   none: [],
@@ -125,6 +129,8 @@ const TECH_SLIDERS: Record<PatternType, SliderDef[]> = {
   soft: [S.pixel('Blur', 2, 120), S.shade('Mix'), S.gap('Wash / halo'), { key: 'depth', label: 'Bloom / tile', min: 1, max: 8, step: 1 }, S.dither('Bands', 1), S.breathe('Pulse')],
 };
 
+const GARDEN_IMAGE_SLIDERS: SliderDef[] = [S.pixel('Pixel size', 2, 40), S.threshold('Tone'), S.gap('Simplify'), S.shade('Detail'), S.dither('Texture', 1), { key: 'depth', label: 'Colour levels', min: 4, max: 16, step: 1 }];
+
 const SIZES: Record<string, [number, number]> = {
   '16:9 1080p': [1920, 1080],
   '16:9 4K': [3840, 2160],
@@ -146,6 +152,8 @@ export function Inspector() {
   const pt = look.pattern;
   const it = look.interact;
   const photo = useStore((s) => s.photo);
+  const gardenScene = usesGardenScene(look, !!photo);
+  const gardenImage = pt.type === 'garden' && !gardenScene;
   const imgSize = photo ? sizeForImage(photo.bitmap.width, photo.bitmap.height) : null;
   const matchesImage = !!imgSize && imgSize.w === look.size.w && imgSize.h === look.size.h;
   const sizeKey = matchesImage ? 'Match image' : (Object.keys(SIZES).find((k) => SIZES[k][0] === look.size.w && SIZES[k][1] === look.size.h) ?? 'custom');
@@ -155,6 +163,11 @@ export function Inspector() {
         <label className="techniquePicker" title={TECH_HINT[pt.type] || undefined}><span>Technique</span><select aria-label="Pattern technique" aria-description={TECH_HINT[pt.type] || undefined} value={pt.type} onChange={e => update(l => {l.pattern.type = e.target.value as PatternType;})}>{TECH_ORDER.map(t => <option key={t} value={t}>{TECH_LABEL[t]}</option>)}</select></label>
         {pt.type !== 'none' && (
           <>
+            {pt.type === 'garden' && <label className="techniquePicker"><span>Source</span><select aria-label="Pixel garden source" value={pt.gardenSource ?? 'auto'} onChange={e => update(l => {
+              l.pattern.gardenSource = e.target.value as 'auto' | 'tree';
+              l.size = l.pattern.gardenSource === 'auto' && imgSize ? { ...imgSize } : { w: 1080, h: 1080 };
+            })}><option value="auto">{photo ? 'Uploaded image' : 'Image when uploaded'}</option><option value="tree">Portfolio trees</option></select></label>}
+            {gardenScene && <label className="techniquePicker"><span>Tree</span><select aria-label="Garden tree" value={pt.shape} onChange={e => update(l => { l.pattern.shape = e.target.value as Shape; })}><option value="dot">Green maple</option><option value="square">Cherry</option><option value="diamond">Autumn maple</option><option value="ring">Bush</option></select></label>}
             {pt.type === 'bitmap' && (
               <Seg<DitherMode> value={pt.mode} options={['bayer4', 'bayer8', 'lines', 'noise']} onChange={(v) => update((l) => (l.pattern.mode = v))} />
             )}
@@ -190,11 +203,23 @@ export function Inspector() {
                 </label>
               ))}
               {pt.type === 'bitmap' && <Toggle label="3 tone" value={pt.midtone} onChange={(v) => update((l) => (l.pattern.midtone = v))} />}
-              {TECH_KEEP.has(pt.type) && <Toggle label="Image colours" value={pt.keep} onChange={(v) => update((l) => (l.pattern.keep = v))} />}
+              {TECH_KEEP.has(pt.type) && <Toggle label={gardenScene ? 'Original colours' : 'Image colours'} value={pt.keep} onChange={(v) => update((l) => (l.pattern.keep = v))} />}
             </div>
-            {TECH_SLIDERS[pt.type].filter(c => !(pt.type === 'ascii' && pt.shape === 'diamond' && c.key === 'breathe')).map((c) => (
+            {(gardenImage ? GARDEN_IMAGE_SLIDERS : TECH_SLIDERS[pt.type]).filter(c => !(pt.type === 'ascii' && pt.shape === 'diamond' && c.key === 'breathe')).map((c) => (
               <Slider key={c.key} label={c.label} value={pt[c.key]} min={c.min} max={c.max} step={c.step ?? 0.01} fmt={c.fmt} onChange={(v) => update((l) => ((l.pattern[c.key] as number) = v))} />
             ))}
+            {(gardenImage || pt.type === 'cells') && photo && <>
+              <Slider label="Preserve features" value={pt.preserve ?? .85} min={0} max={1} onChange={v => update(l => { l.pattern.preserve = v; })} />
+              <button className="mini" title={`Suggested for ${photo.illustration ? 'illustrations' : 'photographs'}; keeps your palette and pattern marks.`} onClick={() => update(l => {
+                l.pattern.preserve = photo.illustration ? 1 : .7;
+                if(l.pattern.type === 'garden') {
+                  l.pattern.pixel = photo.illustration ? Math.max(4,Math.min(10,Math.round(1080/photo.sourceHeight*1.5))) : 10;
+                  l.pattern.dither = photo.illustration ? 0 : .15;
+                  l.pattern.shade = photo.illustration ? .15 : .35;
+                }
+                if(l.pattern.type === 'cells') l.pattern.dither = Math.min(l.pattern.dither,photo.illustration ? .25 : .5);
+              })}>Adapt to {photo.illustration ? 'illustration' : 'photo'}</button>
+            </>}
             {pt.type === 'pixelart' && pt.keep && <Slider label="Colour levels" value={pt.depth} min={2} max={8} step={1} onChange={v => update(l => { l.pattern.depth = v; })} />}
             {pt.type === 'pixelart' && pt.shape === 'square' && <>
               <label className="outlineColour">Outline colour <input type="color" aria-label="Outline colour" value={pt.ink} onChange={ev => update(l => { l.pattern.ink = ev.target.value; })} /></label>
@@ -205,7 +230,7 @@ export function Inspector() {
               <Slider label="Character gap" value={pt.gap} min={0} max={1} onChange={v => update(l => { l.pattern.gap = v; })} />
               <Slider label="Ink strength" value={pt.shade} min={0} max={1} onChange={v => update(l => { l.pattern.shade = v; })} />
             </>}
-            <div className="subjectControls">
+            {!gardenScene && <div className="subjectControls">
             <Toggle label="Invert" value={pt.invert} onChange={(v) => update((l) => (l.pattern.invert = v))} />
             <Toggle label="Subject only" help={SUBJECT_HINT} value={pt.subject} onChange={(v) => update((l) => (l.pattern.subject = v))} />
             {pt.subject && (
@@ -215,7 +240,7 @@ export function Inspector() {
                 <Seg<BgMode> value={pt.bgMode} options={['keep', 'paper']} onChange={(v) => update((l) => (l.pattern.bgMode = v))} />
               </>
             )}
-            </div>
+            </div>}
           </>
         )}
       </Section>
@@ -265,14 +290,14 @@ export function Inspector() {
           {COLOR_PALETTES.map(p => (
             <button key={p.id} className="paletteOption" aria-label={`Apply ${p.name} palette`} aria-pressed={activePalette?.id === p.id} onClick={() => update(l => {
               l.gradient.stops = p.stops.map(s => ({ ...s }));
-              if (l.pattern.type === 'pixelart' || (l.pattern.type === 'ascii' && l.pattern.shape === 'diamond')) l.pattern.keep = false;
+              if (l.pattern.type === 'pixelart' || l.pattern.type === 'garden' || (l.pattern.type === 'ascii' && l.pattern.shape === 'diamond')) l.pattern.keep = false;
             })}>
               <span className="palettePreview" style={{ background: gradientPreview(p.stops) }} aria-hidden="true" />
               <span>{p.name}</span>
             </button>
           ))}
         </div>
-        <Seg<GradientType> value={g.type} options={['mesh', 'linear', 'radial']} onChange={(v) => update((l) => (l.gradient.type = v))} />
+        {pt.type !== 'garden' && <Seg<GradientType> value={g.type} options={['mesh', 'linear', 'radial']} onChange={(v) => update((l) => (l.gradient.type = v))} />}
         <div className="stops">
           <div
             className="ramp"
@@ -316,22 +341,28 @@ export function Inspector() {
             </button>
           )}
         </div>
+        {pt.type !== 'garden' && <>
         {g.type === 'linear' && <Slider label="Angle" value={g.angle} min={0} max={360} step={1} onChange={(v) => update((l) => (l.gradient.angle = v))} />}
         <Slider label="Warp" value={g.warp} min={0} max={1.5} onChange={(v) => update((l) => (l.gradient.warp = v))} />
         <Slider label="Scale" value={g.scale} min={0.3} max={5} onChange={(v) => update((l) => (l.gradient.scale = v))} />
         <Slider label="Flow" value={g.flow} min={0} max={3} onChange={(v) => update((l) => (l.gradient.flow = v))} />
         <Slider label="Seed" value={g.seed} min={0} max={999} step={1} onChange={(v) => update((l) => (l.gradient.seed = v))} />
+        </>}
       </Section>
 
-      <Section title="Cursor" help={CURSOR_HINT[it.mode]} right={<Toggle label="" ariaLabel="Enable cursor interaction" value={it.on} onChange={(v) => update((l) => (l.interact.on = v))} />}>
+      {pt.type !== 'garden' && <Section title="Cursor" help={CURSOR_HINT[it.mode]} right={<Toggle label="" ariaLabel="Enable cursor interaction" value={it.on} onChange={(v) => update((l) => (l.interact.on = v))} />}>
         <Seg<InteractMode> value={it.mode} options={['warp', 'light', 'orb', 'focus']} onChange={(v) => update((l) => (l.interact.mode = v))} />
         <Slider label="Strength" value={it.strength} min={0} max={1} onChange={(v) => update((l) => (l.interact.strength = v))} />
         <Slider label="Radius" value={it.radius} min={0.05} max={1} onChange={(v) => update((l) => (l.interact.radius = v))} />
         <Slider label="Follow" value={it.follow} min={0.02} max={1} fmt={(v) => (v < 0.25 ? 'lazy' : v < 0.6 ? 'smooth' : v < 0.9 ? 'quick' : 'snappy')} onChange={(v) => update((l) => (l.interact.follow = v))} />
         <Toggle label="Fade when idle" value={it.fadeIdle} onChange={(v) => update((l) => (l.interact.fadeIdle = v))} />
-      </Section>
+      </Section>}
 
       {look.kind !== 'pattern' && patternSection}
+
+      {gardenImage && <Section title="Photo"><Seg<'cover' | 'contain'> value={ph.fit} options={['cover', 'contain']} onChange={v => update(l => { l.photo.fit = v; })} /></Section>}
+
+      {pt.type !== 'garden' && <>
 
       {photo && (
         <Section title="Photo">
@@ -373,13 +404,21 @@ export function Inspector() {
         <Slider label="Size" value={e.grain.size} min={0.5} max={6} step={0.1} onChange={(v) => update((l) => (l.effects.grain.size = v))} />
       </Section>
 
+      </>}
+
       <Section title="Motion">
+        {gardenScene && <>
+          <Slider label="Breeze" value={pt.breathe} min={0} max={1} fmt={v => v === 0 ? 'off' : `${Math.round(v * 100)}%`} onChange={v => update(l => { l.pattern.breathe = v; })} />
+          <label className="techniquePicker"><span>Direction</span><select aria-label="Breeze direction" value={Math.cos(pt.angle * Math.PI / 180) >= 0 ? 'right' : 'left'} onChange={e => update(l => { l.pattern.angle = e.target.value === 'left' ? 180 : 0; })}><option value="right">Right</option><option value="left">Left</option></select></label>
+          <Toggle label="Branch interaction" help="Click to shed leaves; drag to bend a branch. Leaves regrow automatically." value={it.on} onChange={v => update(l => { l.interact.on = v; })} />
+        </>}
+        {gardenImage && <Slider label="Highlight shimmer" value={pt.gardenShimmer ?? 0} min={0} max={1} fmt={v => v === 0 ? 'off' : `${Math.round(v*100)}%`} onChange={v => update(l => { l.pattern.gardenShimmer = v; })} />}
         {pt.type === 'ascii' && pt.shape === 'diamond' && <>
           <Slider label="Sparkles" value={pt.breathe} min={0} max={1} fmt={v => v === 0 ? 'off' : `${Math.round(v * 100)}%`} onChange={v => update(l => { l.pattern.breathe = v; })} />
           <Slider label="Glint cycles" value={pt.scroll} min={1} max={6} step={1} onChange={v => update(l => { l.pattern.scroll = v; })} />
           <label className="outlineColour" title="Colour of the animated glints">Sparkle colour <input type="color" aria-label="Sparkle colour" value={pt.mid} onChange={ev => update(l => { l.pattern.mid = ev.target.value; })} /></label>
         </>}
-        <Slider label="Loop" value={look.motion.loopSeconds} min={1} max={20} step={0.5} fmt={(v) => v + 's'} onChange={(v) => update((l) => (l.motion.loopSeconds = v))} />
+        <Slider label={gardenScene ? 'Duration' : 'Loop'} value={look.motion.loopSeconds} min={1} max={20} step={0.5} fmt={(v) => v + 's'} onChange={(v) => update((l) => (l.motion.loopSeconds = v))} />
         <Slider label="FPS" value={look.motion.fps} min={12} max={60} step={1} onChange={(v) => update((l) => (l.motion.fps = v))} />
       </Section>
     </aside>

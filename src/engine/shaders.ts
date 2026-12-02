@@ -136,6 +136,7 @@ uniform float u_hasPhoto;
 uniform vec3 u_bg;          // estimated background colour of the photo
 uniform float u_bgTol;      // colour distance that counts as subject
 uniform float u_subject;    // 1 = write a subject mask into alpha
+uniform sampler2D u_sourceInfo;
 uniform float u_photoFlip;  // 1 when the browser ignored UNPACK_FLIP_Y for ImageBitmap uploads
 uniform int u_fit;          // 0 cover, 1 contain
 uniform float u_blend;
@@ -169,7 +170,9 @@ void main(){
     bool inside = all(greaterThanEqual(puv, vec2(0.0))) && all(lessThanEqual(puv, vec2(1.0)));
     if(inside){
       vec3 photo = texture(u_photo, vec2(puv.x, u_photoFlip > 0.5 ? 1.0 - puv.y : puv.y)).rgb;
-      if(u_subject > 0.5) mask = smoothstep(u_bgTol * 0.6, u_bgTol * 1.4, length(photo - u_bg));
+      // Connected border mask preserves pale enclosed areas and source alpha.
+      vec4 info = texture(u_sourceInfo, puv);
+      mask = u_subject > 0.5 ? info.r : info.a;
       float lum = dot(photo, vec3(0.299, 0.587, 0.114));
       lum = (lum - 0.5) * u_contrast + 0.5 + u_exposure;
       if(u_posterize > 0.5){

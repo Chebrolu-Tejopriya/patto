@@ -1,12 +1,16 @@
 import { Program, RenderTarget, makeQuad } from './gl';
 import { BITMAP_FRAG, VOXEL_FRAG, BLIT_FRAG, GRADIENT_FRAG, GRAIN_FRAG, STYLIZE_FRAG, WAVES_FRAG } from './shaders';
-import { hexToRgb, MAX_STOPS, type Look, type Pattern, type PatternType } from '../model/look';
+import { hexToRgb, MAX_STOPS, usesGardenScene, type Look, type Pattern, type PatternType } from '../model/look';
 import { ASCII_FRAG, GLITCH_FRAG, HALFTONE_FRAG, HATCH_FRAG, MOSAIC_FRAG, PAPERCUT_FRAG, PRINT_FRAG, RISO_FRAG, SOFT_FRAG, TILES_FRAG } from './techniques';
 import { BLOCKS_FRAG, CELLS_FRAG, GLYPH_FRAG, SPLIT_FRAG, STITCH_FRAG } from './techniques2';
 import { MATTY_FRAG } from './matty';
 import { PIXEL_ART_FRAG } from './pixelart';
+import { PortfolioGarden } from './garden-scene';
+import { GARDEN_IMAGE_FRAG } from './garden-image';
+import { prepareSource, type PreparedSource, type SourceImage } from './source';
 
 const TECH_SRC: Partial<Record<PatternType, string>> = {
+  garden: GARDEN_IMAGE_FRAG,
   halftone: HALFTONE_FRAG,
   stitch: STITCH_FRAG,
   matty: MATTY_FRAG,
@@ -56,6 +60,7 @@ export type Pointer = { x: number; y: number; presence: number }; // uv space, y
 // for the live stage and for offline export (one instance per export at the
 // export resolution), so what you see is exactly what you get.
 export class Renderer {
+  private garden: PortfolioGarden | null = null;
   gl: WebGL2RenderingContext;
   private quad: WebGLVertexArrayObject;
   private gradient: Program;
@@ -79,6 +84,11 @@ export class Renderer {
   private rtA: RenderTarget;
   private rtB: RenderTarget;
   private photoTex: WebGLTexture;
+  private cleanTex: WebGLTexture;
+  private infoTex: WebGLTexture;
+  private photoSource: SourceImage | null = null;
+  private prepared: PreparedSource | null = null;
+  private sourceTolerance = -1;
   private photoW = 0;
   private photoH = 0;
   private photoFlip = 0;
@@ -116,12 +126,29 @@ export class Renderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    this.cleanTex = gl.createTexture()!;
+    this.infoTex = gl.createTexture()!;
+    for (const tex of [this.cleanTex, this.infoTex]) {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,0,255,255]));
+    }
     this.resize(w, h);
   }
 
   /** Upload (or clear) the photo this renderer styles. */
   setPhoto(img: ImageBitmap | HTMLImageElement | null) {
     const gl = this.gl;
+    const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    if (img && Math.max(img.width, img.height) > maxTexture) {
+      throw new Error(`This image exceeds your GPU's ${maxTexture}px texture limit. Resize its longest side to ${maxTexture}px or less before exporting.`);
+    }
+    this.photoSource = img;
+    this.prepared = null;
+    this.sourceTolerance = -1;
     gl.bindTexture(gl.TEXTURE_2D, this.photoTex);
     if (!img) {
       this.photoW = this.photoH = 0;
@@ -135,6 +162,38 @@ export class Renderer {
     this.photoW = img.width;
     this.photoH = img.height;
     this.estimateBackground(img);
+    this.preparePhoto(0);
+  }
+
+  private preparePhoto(tolerance: number) {
+    if (!this.photoSource || tolerance === this.sourceTolerance) return;
+    const source = prepareSource(this.photoSource, tolerance), gl = this.gl;
+    this.prepared = source;
+    this.sourceTolerance = tolerance;
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    for (const [tex, canvas] of [[this.cleanTex, source.colour], [this.infoTex, source.features]] as const) {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
+    }
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  }
+
+  private sourceUniforms(p: Program, look: Look) {
+    const cleaned = !!this.prepared?.illustration && Math.max(this.photoW,this.photoH) <= 1024;
+    p.tex('u_source',4,cleaned ? this.cleanTex : this.photoTex);
+    p.tex('u_sourceInfo',5,this.infoTex);
+    p.v2('u_photoSize',Math.max(1,this.photoW),Math.max(1,this.photoH));
+    p.f('u_photoFlip',cleaned ? 0 : this.photoFlip);
+    p.i('u_fit',look.photo.fit === 'contain' ? 1 : 0);
+    p.f('u_subject',look.pattern.subject ? 1 : 0);
+    p.f('u_gridPixel',look.pattern.pixel);
+    p.f('u_preserve',look.pattern.preserve ?? .85);
+    p.f('u_illustration',this.prepared?.illustration ? 1 : 0);
+    p.i('u_paletteCount',Math.min(this.prepared?.paletteCount ?? 0,Math.max(4,look.pattern.depth*2)));
+    if(this.prepared) {
+      p.v3a('u_sourcePalette',this.prepared.palette);
+      p.v3a('u_sourcePaletteLab',look.pattern.invert ? this.prepared.invertedPaletteLab : this.prepared.paletteLab);
+    }
   }
 
   /** Upload the probe with FLIP_Y and read texel (0,0). With a working flip the
@@ -265,15 +324,24 @@ export class Renderer {
   }
 
   /** phase in [0,1): position within the loop. frame: integer frame index (for grain). */
-  render(look: Look, phase: number, frame = 0, pointer?: Pointer) {
+  render(look: Look, phase: number, frame = 0, pointer?: Pointer, sceneTime?: number, sceneInteractive = false) {
     const gl = this.gl;
+    this.preparePhoto(look.pattern.tolerance);
+    if (usesGardenScene(look, this.hasPhoto)) {
+      this.garden ??= new PortfolioGarden(gl, this.canvas);
+      this.garden.render(look, sceneTime ?? phase*look.motion.loopSeconds, sceneTime !== undefined, sceneInteractive);
+      this.draw();
+      return;
+    }
+    this.garden?.deactivate();
+    const gardenImage = look.pattern.type === 'garden';
     const w = this.canvas.width;
     const h = this.canvas.height;
     phase = phase - Math.floor(phase);
 
     // Cursor interaction. Only the live stage passes a pointer; thumbnails and exports do not.
     const it = look.interact;
-    const active = !!pointer && it.on && pointer.presence > 0.001;
+    const active = !gardenImage && !!pointer && it.on && pointer.presence > 0.001;
     this.iAmt = active ? it.strength * pointer!.presence : 0;
     this.iMode = it.mode === 'orb' ? 0 : it.mode === 'warp' ? 1 : it.mode === 'light' ? 2 : 3;
     this.iRadius = it.radius;
@@ -293,6 +361,18 @@ export class Renderer {
       this.colors[i * 3 + 1] = gg;
       this.colors[i * 3 + 2] = b;
       this.positions[i] = sorted[i].pos;
+    }
+    if (gardenImage) {
+      const p = this.tech('garden')!;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, w, h);
+      this.common(p, w, h, phase);
+      this.setTech(p, look.pattern, h);
+      this.uploadRamp(p, n);
+      this.sourceUniforms(p, look);
+      p.f('u_breathe', look.pattern.gardenShimmer ?? 0);
+      this.draw();
+      return;
     }
     const gradientVisible = !this.hasPhoto || look.photo.haze > 0 || look.photo.fit === 'contain';
     if (gradientVisible) {
@@ -315,12 +395,13 @@ export class Renderer {
     this.common(this.stylize, w, h, phase);
     this.stylize.tex('u_grad', 0, src.tex);
     this.stylize.tex('u_photo', 1, this.photoTex);
+    this.stylize.tex('u_sourceInfo',5,this.infoTex);
     this.stylize.v2('u_photoSize', Math.max(1, this.photoW), Math.max(1, this.photoH));
     this.stylize.f('u_hasPhoto', this.hasPhoto ? 1 : 0);
     this.stylize.f('u_photoFlip', this.photoFlip);
     this.gl.uniform3f(this.stylize.loc('u_bg'), this.bg.r, this.bg.g, this.bg.b);
     this.stylize.f('u_bgTol', look.pattern.tolerance > 0 ? look.pattern.tolerance : this.bg.tol);
-    this.stylize.f('u_subject', look.pattern.subject && this.hasPhoto && (this.bg.ok || look.pattern.tolerance > 0) ? 1 : 0);
+    this.stylize.f('u_subject', look.pattern.subject && this.hasPhoto ? 1 : 0);
     this.uploadRamp(this.stylize, n);
     const ph = look.photo;
     this.stylize.i('u_fit', ph.fit === 'contain' ? 1 : 0);
@@ -422,6 +503,11 @@ export class Renderer {
       this.common(p, w, h, phase);
       p.tex('u_image', 0, src.tex);
       this.setTech(p, pt, h);
+      if (pt.type === 'cells') {
+        this.sourceUniforms(p,look);
+        const direct=this.hasPhoto && look.photo.blend===0 && look.photo.haze===0 && look.photo.vignette===0 && !look.orb.on;
+        p.f('u_sourceDirect',direct ? 1 : 0);
+      }
       if (pt.type === 'pixelart' || pt.type === 'ascii') this.uploadRamp(p, n);
       this.draw();
       [src, dst] = [dst, src];
@@ -470,9 +556,12 @@ export class Renderer {
   }
 
   dispose(loseContext = true) {
+    this.garden?.dispose();
     this.rtA.dispose();
     this.rtB.dispose();
     this.gl.deleteTexture(this.photoTex);
+    this.gl.deleteTexture(this.cleanTex);
+    this.gl.deleteTexture(this.infoTex);
     if (loseContext) this.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 }

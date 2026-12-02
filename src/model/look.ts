@@ -51,12 +51,15 @@ export type Orb = {
 
 /** A pattern technique applied to the image (photo or gradient). This is the
  * heart of the product: hand-picked rendering styles, not stock filters. */
-export type PatternType = 'none' | 'bitmap' | 'voxel' | 'halftone' | 'print' | 'stitch' | 'matty' | 'pixelart' | 'ascii' | 'hatch' | 'riso' | 'papercut' | 'glitch' | 'mosaic' | 'tiles' | 'soft' | 'cells' | 'split' | 'blocks' | 'glyph';
+export type PatternType = 'none' | 'bitmap' | 'voxel' | 'halftone' | 'print' | 'stitch' | 'matty' | 'pixelart' | 'garden' | 'ascii' | 'hatch' | 'riso' | 'papercut' | 'glitch' | 'mosaic' | 'tiles' | 'soft' | 'cells' | 'split' | 'blocks' | 'glyph';
 export type BgMode = 'keep' | 'paper';
 export type Shape = 'dot' | 'square' | 'diamond' | 'ring';
 export type DitherMode = 'bayer4' | 'bayer8' | 'lines' | 'noise';
 export type Pattern = {
   type: PatternType;
+  gardenSource?: 'auto' | 'tree'; // auto applies pixel art when an image is uploaded
+  gardenShimmer?: number; // image-only highlight motion; never displaces pixels
+  preserve?: number; // 0..1 source feature protection for illustration/cell effects
   pixel: number; // cell size in px at 1080 height
   threshold: number; // 0..1 ink/paper split
   dither: number; // 0..1 how much the dither matrix spreads tones
@@ -114,6 +117,10 @@ export type Look = {
   effects: Effects;
   motion: Motion;
 };
+
+export function usesGardenScene(look: Look, hasPhoto: boolean): boolean {
+  return look.pattern.type === 'garden' && (!hasPhoto || look.pattern.gardenSource === 'tree');
+}
 
 export const MAX_STOPS = 8;
 

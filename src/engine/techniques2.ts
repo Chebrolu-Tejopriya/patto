@@ -1,12 +1,13 @@
 // Second batch of techniques, each derived from specific pins of the board.
 // They share the TECH uniform block and the MASK helpers with techniques.ts.
 import { HEADER, MASK, TECH } from './techniques';
+import { SOURCE_GLSL } from './source-glsl';
 
 /** Gapped cell mosaic (pins 2, 9, 28, 44, 53, 27). Tone is quantised to a few
  * levels; each level owns a mark: none, dot, plus, ring, disc, square, square-with-x,
  * half square or a full fill. Ordered dither between neighbouring levels gives the
  * density gradients of the pieces; colours are the image's own hue at each level. */
-export const CELLS_FRAG = HEADER + TECH + MASK + `
+export const CELLS_FRAG = HEADER + TECH + MASK + SOURCE_GLSL + `
 uniform int u_marks[8];
 uniform int u_ground;
 // 8x8 Bayer: finer density steps between levels than the 4x4 (pins 9, 53)
@@ -15,7 +16,7 @@ const int B8[64] = int[64](
   3,35,11,43,1,33,9,41, 51,19,59,27,49,17,57,25, 15,47,7,39,13,45,5,37, 63,31,55,23,61,29,53,21);
 vec3 colourOf(vec3 c, float lum, float lvl, float n){
   float Lq = (lvl + 0.5) / n;
-  if(u_keep > 0.5) return clamp(c * (Lq / max(lum, 1e-3)), 0.0, 1.0);
+  if(u_keep > 0.5) return clamp(c + (Lq - luma(c)) * 0.25, 0.0, 1.0);
   float t = lvl / max(n - 1.0, 1.0);
   return t < 0.5 ? mix(u_ink, u_mid, t * 2.0) : mix(u_mid, u_paper, t * 2.0 - 1.0);
 }
@@ -47,12 +48,13 @@ float markCov(int kind, vec2 f, float s, float aa, vec2 cell){
   return 1.0;                                                                                        // 8 = full fill
 }
 void main(){
-  float px = max(u_pixel, 3.0);
+  float px = u_sourceDirect>.5 ? max(2.0,u_gridPixel)*u_res.y/1080.0 : max(u_pixel,3.0);
   vec2 P = vUv * u_res;
   vec2 cell = floor(P / px);
   vec2 f = fract(P / px);
   vec2 cuv = (cell + 0.5) * px / u_res;
-  vec3 c = texture(u_image, cuv).rgb;
+  vec4 cellSource = u_sourceDirect>.5 ? preparedAt(cuv) : texture(u_image,cuv);
+  vec3 c = cellSource.rgb;
   float lum = luma(c);
   if(u_invert > 0.5) lum = 1.0 - lum;
   float n = clamp(floor(u_depth) + 1.0, 2.0, 8.0);
@@ -69,18 +71,36 @@ void main(){
   // random dropout for the dissolving LED boards
   if(u_shade > 0.0 && hash(cell + 3.3) < u_shade * (1.0 - lum)) lvl = 0.0;
   int kind = u_marks[int(lvl)];
-  vec3 base = u_keep > 0.5 ? colourOf(c, lum, max(lvl - 1.0, 0.0), n) : u_paper;
+  vec3 base = u_keep > 0.5 ? mix(colourOf(c, lum, max(lvl - 1.0, 0.0), n),c,u_preserve*.7) : u_paper;
   if(u_bgMode > 0.5 && u_keep > 0.5 && lvl < 0.5) base = u_paper;
   vec3 mk = colourOf(c, lum, lvl, n);
-  if(u_keep < 0.5 && lvl < 0.5) mk = base;
+  // Level zero has a real mark/ink; erasing it used to delete light faces
+  // in inverted presets such as Square Rain.
   if(kind == 12 && u_keep < 0.5) mk = vec3(1.0);                 // the grid mark is always white ink
   float size = 0.35 + u_gap * 0.65;
   float cov = markCov(kind, f, size, 0.8 / px, cell);
   float pulse = 1.0 + u_breathe * 0.08 * sin(u_phase * TAU + hash(cell) * TAU);
   vec3 col = mix(base, mk * pulse, cov);
+  if(u_sourceDirect>.5 && u_preserve>0.0){
+    vec4 original=preparedAt(vUv);
+    vec4 info=sourceInfo(vUv);
+    float originalTone=luma(original.rgb);
+    float mapped=u_invert>.5?1.0-originalTone:originalTone;
+    vec3 protectedColour=u_keep>.5?original.rgb:colourOf(original.rgb,mapped,mapped*(n-1.0),n);
+    // Protect strong lines and small dark features, while flat areas retain
+    // the preset's squares, dots and gaps. No semantic/face detection needed.
+    float feature=max(info.g,(1.0-smoothstep(.08,.3,originalTone))*.9);
+    col=mix(col,protectedColour,feature*u_preserve);
+  }
   // background: plain, or tiled with the ground mark in a darker tint of itself
-  float m = subjectMask(vUv);
-  vec3 bg = u_bgMode > 0.5 ? u_paper : texture(u_image, vUv).rgb;
+  float m = u_sourceDirect>.5 ? preparedAt(vUv).a : subjectMask(vUv);
+  if(u_sourceDirect>.5 && u_thin>0.0){
+    for(int i=0;i<8;i++){
+      float angle=float(i)*0.785398;
+      m=min(m,preparedAt(vUv+vec2(cos(angle),sin(angle))*u_thin/u_res).a);
+    }
+  }
+  vec3 bg = u_bgMode > 0.5 ? u_paper : (u_sourceDirect>.5?preparedAt(vUv).rgb:texture(u_image,vUv).rgb);
   if(u_ground > 0){
     float gc = markCov(u_ground, f, size, 0.8 / px, cell);
     bg = mix(bg, bg * 0.76, gc);
